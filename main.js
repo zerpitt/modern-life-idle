@@ -117,13 +117,28 @@ class Game {
 
     forceHospitalization() {
         this.isHospitalized = true;
-        const hospitalCost = 2000;
+        let hospitalCost = 2000;
+        let compensation = 0;
+
+        // Check Insurance
+        const insurance = this.game.bankSystem.insurance;
+        if (insurance && insurance.cover > 0) {
+            const originalCost = hospitalCost;
+            hospitalCost = Math.floor(hospitalCost * (1 - insurance.cover));
+            compensation = insurance.comp || 0;
+
+            this.ui.log(`🏥 ประกันชีวิตจ่ายให้ ${(originalCost - hospitalCost).toLocaleString()}฿`);
+        }
 
         // Stop working
         this.jobSystem.isWorking = false;
 
         // Deduct money (can go into debt)
         this.player.stats.money -= hospitalCost;
+        if (compensation > 0) {
+            this.player.addMoney(compensation);
+            this.ui.log(`🏥 ได้รับเงินชดเชย +${compensation}฿`);
+        }
 
         // Advance 1 day (24 hours)
         this.timeSystem.advanceTime(24 * 3600);
@@ -134,13 +149,17 @@ class Game {
         this.player.stats.stress = 20;
 
         // Show modal
+        const effects = { health: 60 };
+        if (hospitalCost > 0) effects.money = -hospitalCost;
+        if (compensation > 0) effects.money_gain = compensation;
+
         this.ui.showEventModal({
             title: '🏥 นอนโรงพยาบาล!',
-            desc: 'สุขภาพแย่มากจนต้องเข้าโรงพยาบาล! พักรักษาตัว 1 วัน',
-            effects: { money: -hospitalCost, health: 60 }
+            desc: `สุขภาพแย่มากจนต้องเข้าโรงพยาบาล! พักรักษาตัว 1 วัน\n(ค่ารักษาลดเหลือ ${hospitalCost}฿ จากประกัน)`,
+            effects: effects
         });
 
-        this.ui.log(`🏥 นอนโรงพยาบาล 1 วัน (-${hospitalCost}฿)`);
+        this.ui.log(`🏥 นอนโรงพยาบาล 1 วัน (จ่ายเอง -${hospitalCost}฿)`);
         this.isHospitalized = false;
         this.saveSystem.save();
     }
@@ -214,10 +233,8 @@ class Game {
 
     // Actions
     reset() {
-        if (confirm("ต้องการเริ่มใหม่ทั้งหมดใช่ไหม?")) {
-            this.saveSystem.clear();
-            location.reload();
-        }
+        this.saveSystem.clear();
+        location.reload();
     }
 }
 

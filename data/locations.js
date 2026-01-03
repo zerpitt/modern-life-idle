@@ -69,8 +69,9 @@ export const LOCATIONS = {
         description: 'ฝากเงิน กู้เงิน เล่นหุ้น',
         status: 'available',
         submenus: [
-            { id: 'deposit', name: 'ฝาก/ถอนเงิน', icon: '💰', action: 'panel', panel: 'bank' },
-            { id: 'loan', name: 'กู้เงิน/ชำระหนี้', icon: '💳', action: 'panel', panel: 'bank' },
+            { id: 'deposit', name: 'ฝาก/ถอนเงิน', icon: '💰', action: 'panel', panel: 'bank', tab: 'deposit' },
+            { id: 'loan', name: 'กู้เงิน/ชำระหนี้', icon: '💳', action: 'panel', panel: 'bank', tab: 'loan' },
+            { id: 'insurance', name: 'ประกันชีวิต', icon: '🏥', action: 'panel', panel: 'bank', tab: 'insurance' },
             { id: 'stocks', name: 'ตลาดหุ้น', icon: '📈', action: 'panel', panel: 'stocks' }
         ]
     },

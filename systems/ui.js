@@ -54,7 +54,13 @@ export class UIManager {
         });
         document.getElementById('btn-reset').addEventListener('click', () => {
             this.game.sound?.playClick();
-            this.game.reset();
+            this.showConfirmModal(
+                "เริ่มเกมใหม่?",
+                "ข้อมูลทั้งหมดจะหายไปและกู้คืนไม่ได้\nคุณแน่ใจว่าต้องการเริ่มใหม่หรือไม่?",
+                () => {
+                    this.game.reset();
+                }
+            );
         });
 
         const gigBtn = document.getElementById('refresh-gigs-btn');
@@ -843,6 +849,7 @@ export class UIManager {
         const loan = Math.floor(bank.loan);
         const loanLimit = bank.getLoanLimit();
         const available = bank.getAvailableLoan();
+        const insurance = bank.insurance || { id: 'none', name: 'ไม่มีประกัน' };
 
         infoEl.innerHTML = `
             <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
@@ -858,51 +865,154 @@ export class UIManager {
             </div>
         `;
 
-        actionsEl.innerHTML = `
-            <button class="small-btn" id="btn-deposit">🟢 ฝากเงิน</button>
-            <button class="small-btn" id="btn-withdraw">🟡 ถอนเงิน</button>
-            <button class="small-btn" id="btn-loan" ${available === 0 ? 'disabled style="opacity:0.5"' : ''}>💳 กู้เงิน</button>
-            <button class="small-btn" id="btn-repay" ${loan === 0 ? 'disabled style="opacity:0.5"' : ''}>✅ ชำระหนี้</button>
-        `;
+        // Navigation Tabs
+        const activeTab = this.activeBankTab || 'deposit'; // deposit, loan, stocks, insurance
 
-        // Add event listeners (With ParseInt Fix)
-        document.getElementById('btn-deposit')?.addEventListener('click', () => {
-            const input = prompt('ฝากเงินเท่าไหร่?', '1000');
-            const amount = parseInt(input);
-            if (amount && amount > 0) {
-                bank.deposit(amount);
-                this.renderBank();
-            }
-        });
+        actionsEl.innerHTML = `<div id="bank-tab-content"></div>`;
 
-        document.getElementById('btn-withdraw')?.addEventListener('click', () => {
-            const input = prompt('ถอนเงินเท่าไหร่?', '1000');
-            const amount = parseInt(input);
-            if (amount && amount > 0) {
-                bank.withdraw(amount);
-                this.renderBank();
-            }
-        });
+        // Render Active Tab Content
+        const contentEl = document.getElementById('bank-tab-content');
+        if (activeTab === 'deposit') {
+            contentEl.innerHTML = `
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                    <button class="small-btn" id="btn-deposit">🟢 ฝากเงิน</button>
+                    <button class="small-btn" id="btn-withdraw">🟡 ถอนเงิน</button>
+                </div>
+                <div style="margin-top:10px; font-size:0.8rem; color:#888; text-align:center;">
+                    ดอกเบี้ยเงินฝาก: ${(bank.interestRate * 100).toFixed(1)}% ต่อวัน
+                </div>
+            `;
+            // Deposit/Withdraw Events
+            document.getElementById('btn-deposit')?.addEventListener('click', () => {
+                const input = prompt('ฝากเงินเท่าไหร่?', '1000');
+                const amount = parseInt(input);
+                if (amount && amount > 0) { bank.deposit(amount); this.renderBank(); }
+            });
+            document.getElementById('btn-withdraw')?.addEventListener('click', () => {
+                const input = prompt('ถอนเงินเท่าไหร่?', '1000');
+                const amount = parseInt(input);
+                if (amount && amount > 0) { bank.withdraw(amount); this.renderBank(); }
+            });
 
-        document.getElementById('btn-loan')?.addEventListener('click', () => {
-            const max = bank.getAvailableLoan();
-            const input = prompt(`กู้เงินเท่าไหร่? (สูงสุด ${max}฿)`, String(max));
-            const amount = parseInt(input);
-            if (amount && amount > 0) {
-                bank.takeLoan(amount);
-                this.renderBank();
-            }
-        });
+        } else if (activeTab === 'loan') {
+            contentEl.innerHTML = `
+                <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px;">
+                    <button class="small-btn" id="btn-loan" ${available === 0 ? 'disabled style="opacity:0.5"' : ''}>💳 กู้เงิน</button>
+                    <button class="small-btn" id="btn-repay" ${loan === 0 ? 'disabled style="opacity:0.5"' : ''}>✅ ชำระหนี้</button>
+                </div>
+                 <div style="margin-top:10px; font-size:0.8rem; color:#888; text-align:center;">
+                    ดอกเบี้ยเงินกู้: ${(bank.loanInterestRate * 100).toFixed(1)}% ต่อวัน
+                </div>
+            `;
+            // Loan Events
+            document.getElementById('btn-loan')?.addEventListener('click', () => {
+                const max = bank.getAvailableLoan();
+                const input = prompt(`กู้เงินเท่าไหร่? (สูงสุด ${max}฿)`, String(max));
+                const amount = parseInt(input);
+                if (amount && amount > 0) { bank.takeLoan(amount); this.renderBank(); }
+            });
+            document.getElementById('btn-repay')?.addEventListener('click', () => {
+                const owed = Math.floor(bank.loan);
+                const input = prompt(`ชำระหนี้เท่าไหร่? (หนี้คงค้าง ${owed}฿)`, String(owed));
+                const amount = parseInt(input);
+                if (amount && amount > 0) { bank.repayLoan(amount); this.renderBank(); }
+            });
 
-        document.getElementById('btn-repay')?.addEventListener('click', () => {
-            const owed = Math.floor(bank.loan);
-            const input = prompt(`ชำระหนี้เท่าไหร่? (หนี้คงค้าง ${owed}฿)`, String(owed));
-            const amount = parseInt(input);
-            if (amount && amount > 0) {
-                bank.repayLoan(amount);
-                this.renderBank();
+        } else if (activeTab === 'insurance') {
+            // Render Insurance Cards
+            const plans = bank.getInsurancePlans();
+            const currentPlanId = insurance.id;
+
+            let html = `<div class="insurance-container">`;
+
+            // Basic Plan
+            const basic = plans['basic'];
+            const isBasicActive = currentPlanId === 'basic';
+            html += `
+                <div class="insurance-card basic ${isBasicActive ? 'active' : ''}" id="card-basic" style="cursor:pointer; position:relative; overflow:hidden;">
+                    <div class="icon" style="font-size:2rem; margin-bottom:4px;">🛡️</div>
+                    <div class="name" style="font-weight:600; font-size:0.95rem; margin-bottom:2px;">Basic</div>
+                    <div class="desc" style="font-size:0.75rem; color:#aaa;">คุ้มครอง 50%</div>
+                    <div class="price" style="font-size:0.9rem; font-weight:bold; color:var(--accent); margin-top:6px;">
+                        ${isBasicActive ? '✅ ใช้งานอยู่' : '50฿/วัน'}
+                    </div>
+                </div>
+             `;
+
+            // Premium Plan
+            const premium = plans['premium'];
+            const isPremiumActive = currentPlanId === 'premium';
+            html += `
+                <div class="insurance-card premium ${isPremiumActive ? 'active' : ''}" id="card-premium" style="cursor:pointer; position:relative; overflow:hidden;">
+                    <div class="icon" style="font-size:2rem; margin-bottom:4px;">👑</div>
+                    <div class="name" style="font-weight:600; font-size:0.95rem; margin-bottom:2px;">Premium</div>
+                    <div class="desc" style="font-size:0.75rem; color:#aaa;">คุ้มครอง 100%</div>
+                     <div class="price" style="font-size:0.9rem; font-weight:bold; color:#fbbf24; margin-top:6px;">
+                        ${isPremiumActive ? '✅ ใช้งานอยู่' : '150฿/วัน'}
+                    </div>
+                </div>
+             `;
+
+            html += `</div>`;
+
+            // Add Cancel Button if any insurance is active
+            if (currentPlanId !== 'none') {
+                html += `
+                    <div style="margin-top:20px; text-align:center;">
+                         <div style="font-size:0.85rem; color:#aaa; margin-bottom:10px;">
+                            กรมธรรม์: <span style="color:${currentPlanId === 'premium' ? '#fbbf24' : 'var(--accent)'}">${insurance.name}</span>
+                        </div>
+                        <button class="small-btn danger" id="btn-cancel-insurance" style="width:100%;">
+                            ❌ ยกเลิกประกัน
+                        </button>
+                    </div>
+                `;
             }
-        });
+
+            contentEl.innerHTML = html;
+
+            // Event Listeners
+            // Basic Card Click
+            document.getElementById('card-basic')?.addEventListener('click', () => {
+                if (currentPlanId === 'basic') return;
+                this.game.sound?.playClick();
+                if (confirm(`ยืนยันสมัคร Basic Plan (50฿/วัน)? \n- คุ้มครองค่ารักษา 50%\n- ประหยัดสูงสุด 1,000฿`)) {
+                    if (this.game.bankSystem.buyInsurance('basic')) {
+                        this.game.sound?.playSuccess();
+                        this.renderBank();
+                    } else {
+                        this.game.sound?.playError();
+                    }
+                }
+            });
+
+            // Premium Card Click
+            document.getElementById('card-premium')?.addEventListener('click', () => {
+                if (currentPlanId === 'premium') return;
+                this.game.sound?.playClick();
+                if (confirm(`ยืนยันสมัคร Premium Plan (150฿/วัน)? \n- คุ้มครองค่ารักษา 100%\n- รักษาฟรี + ชดเชย 500฿`)) {
+                    if (this.game.bankSystem.buyInsurance('premium')) {
+                        this.game.sound?.playSuccess();
+                        this.renderBank();
+                    } else {
+                        this.game.sound?.playError();
+                    }
+                }
+            });
+
+            // Cancel Button
+            document.getElementById('btn-cancel-insurance')?.addEventListener('click', () => {
+                this.game.sound?.playClick();
+                if (confirm('คุณต้องการยกเลิกประกันชีวิตใช่หรือไม่?')) {
+                    this.game.bankSystem.cancelInsurance();
+                    this.renderBank();
+                }
+            });
+        }
+
+        // Tab Events
+
+
     }
 
     renderStocks() {
@@ -1169,6 +1279,11 @@ export class UIManager {
                 if (panel) {
                     panel.classList.remove('hidden');
 
+                    // Set specific tab if provided (e.g. for bank)
+                    if (item.tab) {
+                        this.activeBankTab = item.tab;
+                    }
+
                     // Re-render panel content
                     switch (item.panel) {
                         case 'housing': this.renderHousing(); break;
@@ -1336,5 +1451,39 @@ export class UIManager {
             `;
             listEl.appendChild(el);
         });
+    }
+
+    showConfirmModal(title, desc, onConfirm) {
+        const modal = document.getElementById('confirm-modal');
+        const titleEl = document.getElementById('confirm-title');
+        const descEl = document.getElementById('confirm-desc');
+        const okBtn = document.getElementById('confirm-ok');
+        const cancelBtn = document.getElementById('confirm-cancel');
+
+        if (!modal || !titleEl || !descEl || !okBtn || !cancelBtn) return;
+
+        titleEl.textContent = title;
+        descEl.textContent = desc;
+        descEl.style.whiteSpace = 'pre-line'; // Allow newlines
+
+        // Clean up old listeners to avoid multiple triggers
+        const newOk = okBtn.cloneNode(true);
+        okBtn.parentNode.replaceChild(newOk, okBtn);
+
+        const newCancel = cancelBtn.cloneNode(true);
+        cancelBtn.parentNode.replaceChild(newCancel, cancelBtn);
+
+        newOk.addEventListener('click', () => {
+            this.game.sound?.playClick();
+            modal.classList.add('hidden');
+            if (onConfirm) onConfirm();
+        });
+
+        newCancel.addEventListener('click', () => {
+            this.game.sound?.playClick();
+            modal.classList.add('hidden');
+        });
+
+        modal.classList.remove('hidden');
     }
 }

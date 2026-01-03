@@ -18,12 +18,25 @@ export class BankSystem {
         this.loan = 0; // หนี้สินปัจจุบัน
         this.interestRate = 0.001; // 0.1% ดอกเบี้ยเงินฝากต่อวัน
         this.loanInterestRate = 0.002; // 0.2% ดอกเบี้ยเงินกู้ต่อวัน
+        this.insurance = { id: 'none', name: 'ไม่มีประกัน', cost: 0, cover: 0, comp: 0 };
     }
 
     load(data) {
         if (data) {
             this.balance = data.balance || 0;
             this.loan = data.loan || 0;
+
+            // Safe Load for Insurance
+            const defaultIns = { id: 'none', name: 'ไม่มีประกัน', cost: 0, cover: 0, comp: 0 };
+            this.insurance = { ...defaultIns, ...(data.insurance || {}) };
+
+            // Re-hydrate name if missing (migration fix)
+            if (!this.insurance.name && this.insurance.id !== 'none') {
+                const plans = this.getInsurancePlans();
+                if (plans[this.insurance.id]) {
+                    this.insurance.name = plans[this.insurance.id].name;
+                }
+            }
         }
     }
 
@@ -112,6 +125,84 @@ export class BankSystem {
         return true;
     }
 
+    // --- LIFE INSURANCE SYSTEM ---
+    getInsurancePlans() {
+        return {
+            'none': { id: 'none', name: 'ไม่มีประกัน', cost: 0, cover: 0, comp: 0, desc: '-' },
+            'basic': { id: 'basic', name: 'ประกันพื้นฐาน (Basic)', cost: 50, cover: 0.5, comp: 0, desc: 'คุ้มครองค่ารักษา 50%' },
+            'premium': { id: 'premium', name: 'ประกันพรีเมียม (Premium)', cost: 150, cover: 1.0, comp: 500, desc: 'รักษาฟรี + ชดเชย 500฿' }
+        };
+    }
+
+    buyInsurance(planId) {
+        const plans = this.getInsurancePlans();
+        if (!plans[planId]) return false;
+
+        if (planId === 'none') {
+            return this.cancelInsurance();
+        }
+
+        // Check if already has same plan
+        if (this.insurance && this.insurance.id === planId) {
+            return false;
+        }
+
+        // Immediate first deduction? No, deduct at day start (daily expense).
+        this.insurance = {
+            id: planId,
+            ...plans[planId]
+        };
+
+        this.game.ui.log(`🏥 สมัคร${plans[planId].name} สำเร็จ! หัก ${plans[planId].cost}฿/วัน`);
+        this.game.ui.showToast('สมัครประกันชีวิตเรียบร้อย');
+        this.game.sound?.playSuccess();
+        this.game.saveSystem.save();
+        return true;
+    }
+
+    cancelInsurance() {
+        if (!this.insurance || this.insurance.id === 'none') return false;
+        this.insurance = { id: 'none', ...this.getInsurancePlans()['none'] };
+        this.game.ui.log('🏥 ยกเลิกประกันชีวิตแล้ว');
+        this.game.saveSystem.save();
+        return true;
+    }
+
+    processInsuranceDaily() {
+        if (!this.insurance || this.insurance.id === 'none') return;
+
+        const cost = this.insurance.cost;
+        if (cost > 0) {
+            // Try auto-deduct from bank first? 
+            // The prompt implied deducting along with rent. Rent is usually cash.
+            // Let's deduct from Bank Balance first (convenience), then Cash if bank empty.
+
+            let paid = false;
+
+            // Try Bank
+            if (this.balance >= cost) {
+                this.balance -= cost;
+                paid = true;
+                this.game.ui.log(`🏥 ค่าเบี้ยประกัน -${cost}฿ (หักจากบัญชี)`);
+            }
+            // Try Cash
+            else if (this.game.player.money >= cost) {
+                this.game.player.spendMoney(cost);
+                paid = true;
+                this.game.ui.log(`🏥 ค่าเบี้ยประกัน -${cost}฿ (หักจากกระเป๋า)`);
+            }
+
+            if (!paid) {
+                this.cancelInsurance();
+                this.game.ui.showEventModal({
+                    title: '⚠️ ประกันถูกยกเลิก!',
+                    desc: 'เงินไม่พอจ่ายค่าเบี้ยประกันรายวัน ระบบจึงทำการยกเลิกกรมธรรม์อัตโนมัติ',
+                    effects: {}
+                });
+            }
+        }
+    }
+
     // ใช้เงินจากบัญชี (สำหรับซื้อหุ้น)
     spendFromBank(amount) {
         if (this.balance >= amount) {
@@ -138,6 +229,9 @@ export class BankSystem {
                 this.game.ui.log(`💸 ดอกเบี้ยเงินกู้เพิ่มขึ้น +${interest}฿`);
             }
         }
+
+        // Process Insurance
+        this.processInsuranceDaily();
     }
 
     // Spend from bank balance directly (For Stocks/Investments)
@@ -163,7 +257,8 @@ export class BankSystem {
     toJSON() {
         return {
             balance: this.balance,
-            loan: this.loan
+            loan: this.loan,
+            insurance: this.insurance
         };
     }
 }
